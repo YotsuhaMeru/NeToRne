@@ -84,6 +84,6 @@ python firmware/tools/apply-patch.py --variant psi-passthrough
 
 ## 制約とライセンス
 
-ファームウェア全体の置換や全多重 TS の完全性、すべての TVTest 機能の動作や長時間運転は保証しません。Linux は純正と PAT/PMT 保持版に対応します。スクランブル保持版は Windows 用の実験的構成です。ファームウェアは機器の RAM に読み込みます。SPI Flash 書き換え用イメージは含みません。
+ファームウェア全体の置換や全多重 TS の完全性、すべての TVTest 機能の動作や長時間運転は保証しません。Linux は純正、PAT/PMT 保持版、実験用のスクランブル保持版に対応します。ファームウェアは機器の RAM に読み込みます。SPI Flash 書き換え用イメージは含みません。
 
 第三者由来コードの表記は [bondriver/THIRD_PARTY_LICENSES.txt](bondriver/THIRD_PARTY_LICENSES.txt) を参照してください。プロジェクト全体のライセンスは新たに指定していません。

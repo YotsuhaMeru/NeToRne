@@ -138,21 +138,7 @@ impl<T: Transport> Session<T> {
         self.gpio(0x90014, 6, true)?;
         self.sleep(10)?;
         self.gpio(0x90018, 0, true)?;
-        let mut found = None;
-        for dev in [0x90, 0x12] {
-            let probe = (|| -> Result<bool> {
-                self.i2c_write(dev, 0x507, 3)?;
-                self.i2c_read(dev, 0x380)?;
-                let ident = self.i2c_read(dev, 0x380)?;
-                let revision = self.i2c_read(dev, 0x381)?;
-                Ok(ident == 0x1b3 && revision & 0xfffc == 0x8000 && revision & 3 != 3)
-            })();
-            if matches!(probe, Ok(true)) {
-                found = Some(dev);
-                break;
-            }
-        }
-        let found = found.ok_or_else(|| anyhow::anyhow!("Demodulator not found"))?;
+        let found = self.find_demodulator()?;
         self.i2c_write(found, 0x506, 0x500)?;
         self.i2c_write(found, 0x505, (0x90 << 2) | 2)?;
         self.dr(0x380)?;
@@ -235,6 +221,33 @@ impl<T: Transport> Session<T> {
         self.sleep(10)?;
         self.dg(5, true)?;
         self.sleep(10)
+    }
+
+    fn find_demodulator(&self) -> Result<u32> {
+        let mut failures = Vec::new();
+        // Allow the demodulator to come out of reset before its first I2C write.
+        for _ in 0..4 {
+            self.sleep(25)?;
+            failures.clear();
+            for dev in [0x90, 0x12] {
+                let probe = (|| -> Result<()> {
+                    self.i2c_write(dev, 0x507, 3)?;
+                    self.i2c_read(dev, 0x380)?;
+                    let ident = self.i2c_read(dev, 0x380)?;
+                    let revision = self.i2c_read(dev, 0x381)?;
+                    ensure!(
+                        ident == 0x1b3 && revision & 0xfffc == 0x8000 && revision & 3 != 3,
+                        "unexpected identity {ident:#06x}, revision {revision:#06x}"
+                    );
+                    Ok(())
+                })();
+                match probe {
+                    Ok(()) => return Ok(dev),
+                    Err(err) => failures.push(format!("{dev:#04x}: {err:#}")),
+                }
+            }
+        }
+        bail!("Demodulator not found ({})", failures.join(", "))
     }
     fn bridge_wait(&self) -> Result<()> {
         let end = Instant::now() + Duration::from_secs(2);

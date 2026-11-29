@@ -111,9 +111,20 @@ python firmware/tools/apply-patch.py --variant psi-passthrough
 torne-recv --root /opt/tvtuner --operational-firmware firmware/build/mb86h47_aac_trc-psi-passthrough.bin --channel 20 --seconds 10 > sample.ts
 ```
 
-NixOS では `services.torneReceiver.operationalFirmware = "firmware/build/mb86h47_aac_trc-psi-passthrough.bin";` を追加します。省略すると純正ファームウェアを使います。Linux はスクランブル保持版・その他の C 置換候補に対応していません。
+NixOS では `services.torneReceiver.operationalFirmware = "firmware/build/mb86h47_aac_trc-psi-passthrough.bin";` を追加します。省略すると純正ファームウェアを使います。
 
 自動復帰ではプロセスを再起動し、RAM ファームウェアを再初期化します。USB 電源の遮断・再列挙は行いません。全多重 TS の完全性と実環境の長時間安定性は別途検証が必要です。
+
+## スクランブルを保持した受信
+
+`raw-scrambled` を使うと、torne 本体のカードスロットを使わずに、放送スクランブル付きの TS を出力します。[パッチ適用手順](../firmware/README.md) に従って実行します。
+
+```sh
+python firmware/tools/apply-patch.py --variant raw-scrambled
+torne-recv --root /opt/tvtuner --operational-firmware firmware/build/mb86h47_aac_trc-c-raw-scrambled.bin --usb-port 1-2 --channel 20 --seconds 10 > scrambled.ts
+```
+
+スクランブルされた番組の視聴・録画には、B-CAS カードを利用できる B25 デコーダーが必要です。Mirakurun を使う場合は各チューナーの `decoder` に指定できます。
 
 ## ソースからビルドする場合
 
