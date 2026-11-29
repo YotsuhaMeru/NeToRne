@@ -69,7 +69,7 @@ in {
     decoder = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "Mirakurun decoder command for the received TS.";
+      description = "Mirakurun decoder executable for the received TS. Wrap the decoder in a script if it needs arguments.";
     };
     channels = lib.mkOption {
       type = lib.types.listOf (lib.types.submodule {
