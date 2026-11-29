@@ -125,6 +125,7 @@ torne-recv --root /opt/tvtuner --operational-firmware firmware/build/mb86h47_aac
 ```
 
 スクランブルされた番組の視聴・録画には、B-CAS カードを利用できる B25 デコーダーが必要です。Mirakurun を使う場合は各チューナーの `decoder` に指定できます。
+NixOS モジュールでは `services.torneReceiver.decoder` にそのコマンドを指定します。
 
 ## ソースからビルドする場合
 

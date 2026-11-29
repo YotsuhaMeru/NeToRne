@@ -39,6 +39,8 @@ let
     command = "${receiverWatchdogCommand}/bin/torne-recv-watchdog --channel <channel>"
       + lib.optionalString (port != null) " --usb-port ${port}";
     isDisabled = false;
+  } // lib.optionalAttrs (cfg.decoder != null) {
+    inherit (cfg) decoder;
   }) (if cfg.usbPorts == [ ] then [ null ] else cfg.usbPorts);
 in {
   options.services.torneReceiver = {
@@ -63,6 +65,11 @@ in {
       default = [ ];
       example = [ "1-2" "1-4.3" ];
       description = "USB bus and physical port paths, one per tuner. An empty list uses single-device detection.";
+    };
+    decoder = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Mirakurun decoder command for the received TS.";
     };
     channels = lib.mkOption {
       type = lib.types.listOf (lib.types.submodule {
