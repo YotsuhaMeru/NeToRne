@@ -118,7 +118,11 @@ fn receive<T: Transport, W: Write>(
 ) -> Result<()> {
     session.prepare(args.channel)?;
     session.check_cancel()?;
-    let mut converter = Converter::new(session.media_key.clone(), session.assets.iv.clone())?;
+    let mut converter = Converter::new(
+        session.media_key.clone(),
+        session.assets.iv.clone(),
+        session.assets.preserves_broadcast_scrambling(),
+    )?;
     let started = Instant::now();
     let mut last_auth = started;
     let mut last_status = started;
@@ -173,9 +177,14 @@ fn receive<T: Transport, W: Write>(
 pub fn run(mut args: Args) -> Result<()> {
     args.root = fs::canonicalize(&args.root).context("Resolve --root")?;
     let assets = Assets::load(&args.root, &args.operational_firmware)?;
+    let ts_processing = match assets.variant {
+        "original" => "firmware-remux-es-preserved",
+        "raw-scrambled" => "broadcast-scrambling-preserved",
+        _ => "firmware-psi-passthrough-remux",
+    };
     let mut status = json!({"result":"validated","backend":"libusb","root":args.root,"physicalChannel":args.channel,
         "operationalFirmware":args.root.join(&args.operational_firmware),"firmwareSha256":assets.firmware_sha256,
-        "firmwareVariant":assets.variant,"tsProcessing":if assets.variant=="original" {"firmware-remux-es-preserved"} else {"firmware-psi-passthrough-remux"}});
+        "firmwareVariant":assets.variant,"tsProcessing":ts_processing});
     if let Some(port) = &args.usb_port {
         status["usbPort"] = json!(port.to_string());
     }

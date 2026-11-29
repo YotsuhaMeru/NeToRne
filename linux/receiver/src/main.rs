@@ -73,7 +73,7 @@ fn default_state() -> PathBuf {
 #[derive(Parser, Debug)]
 #[command(
     version,
-    about = "CECH-ZD1J receiver: UHF 13..52 -> decrypted 188-byte TS on stdout"
+    about = "CECH-ZD1J receiver: UHF 13..52 -> 188-byte TS on stdout"
 )]
 pub struct Args {
     #[arg(long)]

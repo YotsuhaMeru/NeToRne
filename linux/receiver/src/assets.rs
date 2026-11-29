@@ -138,6 +138,10 @@ pub struct Assets {
     pub variant: &'static str,
 }
 impl Assets {
+    pub fn preserves_broadcast_scrambling(&self) -> bool {
+        self.variant == "raw-scrambled"
+    }
+
     #[cfg(test)]
     pub fn fixture() -> Self {
         Self {
@@ -165,6 +169,7 @@ impl Assets {
         let variant = match firmware_sha256.as_str() {
             "653f2377c838a4e7276b447fd992084d5e6e84a90ac4d389851f82309b662a04" => "original",
             "5aa34270a7647264a5676867fdbbdd22b2c0cb6bb0644cf7c136e5d60bf7edcc" => "psi-passthrough",
+            "d85aa19d47331a77b51d38063347b01e7daa04a38734908b051dcddd45bf1fea" => "raw-scrambled",
             _ => bail!(
                 "Unexpected operational firmware: {} (SHA-256 {firmware_sha256})",
                 path.display()

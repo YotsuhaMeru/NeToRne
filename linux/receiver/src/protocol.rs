@@ -629,8 +629,11 @@ impl<T: Transport> Session<T> {
         self.api(4, 0x20, 0)?;
         self.wait_state(1)?;
         self.runtime_auth()?;
-        self.card_startup()?;
-        self.card_initial_setting()?;
+        if !self.assets.preserves_broadcast_scrambling() {
+            self.card_startup().context("Start B-CAS card")?;
+            self.card_initial_setting()
+                .context("Initialize B-CAS card")?;
+        }
         self.runtime_auth()?;
         let reply = self.seqcom(0x701, &[0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0], 6)?;
         self.media_open = true;
