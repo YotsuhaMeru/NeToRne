@@ -1,4 +1,4 @@
-use crate::protocol::Transport;
+use crate::{protocol::Transport, UsbPort};
 use anyhow::{ensure, Context as _, Result};
 use rusb::{Context, DeviceHandle, TransferType, UsbContext};
 use std::time::Duration;
@@ -7,20 +7,34 @@ pub struct Usb {
     handle: DeviceHandle<Context>,
 }
 impl Usb {
-    pub fn open() -> Result<Self> {
+    pub fn open(port: Option<&UsbPort>) -> Result<Self> {
         let context = Context::new()?;
         let mut matches = Vec::new();
         for device in context.devices()?.iter() {
             let d = device.device_descriptor()?;
-            if (d.vendor_id(), d.product_id()) == (0x054c, 0x04b2) {
-                matches.push(device);
+            if (d.vendor_id(), d.product_id()) != (0x054c, 0x04b2) {
+                continue;
             }
+            if let Some(port) = port {
+                if device.bus_number() != port.bus || device.port_numbers()? != port.ports {
+                    continue;
+                }
+            }
+            matches.push(device);
         }
-        ensure!(
-            matches.len() == 1,
-            "Expected exactly one active 054c:04b2, found {}",
-            matches.len()
-        );
+        if let Some(port) = port {
+            ensure!(
+                matches.len() == 1,
+                "Expected a CECH-ZD1J on USB port {port}, found {}",
+                matches.len()
+            );
+        } else {
+            ensure!(
+                matches.len() == 1,
+                "Expected exactly one active 054c:04b2, found {}; select a device with --usb-port",
+                matches.len()
+            );
+        }
         let device = matches.pop().unwrap();
         let handle = device
             .open()

@@ -18,9 +18,7 @@ let
     trap stop TERM INT
     attempt=0
     while [ "$stopping" -eq 0 ]; do
-      ${receiverCommand}/bin/torne-recv --root ${lib.escapeShellArg cfg.root} \
-        --state-dir /var/lib/torne-receiver \
-        --operational-firmware ${lib.escapeShellArg cfg.operationalFirmware} "$@" &
+      ${receiverCommand}/bin/torne-recv "$@" &
       child=$!
       wait "$child"
       status=$?
@@ -35,6 +33,13 @@ let
     done
     exit 0
   '';
+  tunerSettings = map (port: {
+    name = "Sony torne CECH-ZD1J" + lib.optionalString (port != null) " (USB ${port})";
+    types = [ "GR" ];
+    command = "${receiverWatchdogCommand}/bin/torne-recv-watchdog --channel <channel>"
+      + lib.optionalString (port != null) " --usb-port ${port}";
+    isDisabled = false;
+  }) (if cfg.usbPorts == [ ] then [ null ] else cfg.usbPorts);
 in {
   options.services.torneReceiver = {
     enable = lib.mkEnableOption "CECH-ZD1J receiver for Mirakurun";
@@ -52,6 +57,12 @@ in {
       type = lib.types.str;
       default = "BCJB95006/USRDIR/mb86h47_aac_trc.bin";
       description = "Known operational firmware file; relative paths use root. Set to firmware/build/mb86h47_aac_trc-psi-passthrough.bin for source PAT/PMT preservation.";
+    };
+    usbPorts = lib.mkOption {
+      type = lib.types.listOf (lib.types.strMatching "[1-9][0-9]{0,2}-[1-9][0-9]{0,2}([.][1-9][0-9]{0,2}){0,6}");
+      default = [ ];
+      example = [ "1-2" "1-4.3" ];
+      description = "USB bus and physical port paths, one per tuner. An empty list uses single-device detection.";
     };
     channels = lib.mkOption {
       type = lib.types.listOf (lib.types.submodule {
@@ -76,22 +87,23 @@ in {
     };
   };
   config = lib.mkIf cfg.enable {
-    assertions = [{
-      assertion = lib.hasPrefix "/" cfg.root;
-      message = "services.torneReceiver.root must be an absolute Linux path";
-    }];
+    assertions = [
+      {
+        assertion = lib.hasPrefix "/" cfg.root;
+        message = "services.torneReceiver.root must be an absolute Linux path";
+      }
+      {
+        assertion = lib.length (lib.unique cfg.usbPorts) == lib.length cfg.usbPorts;
+        message = "services.torneReceiver.usbPorts must contain distinct USB ports";
+      }
+    ];
     environment.systemPackages = [ receiverCommand receiverWatchdogCommand pkgs.usbutils ];
     services.udev.extraRules = builtins.readFile ../linux/torne-receiver.rules;
     services.mirakurun = {
       enable = true;
       openFirewall = lib.mkDefault false;
       allowSmartCardAccess = false;
-      tunerSettings = [{
-        name = "Sony torne CECH-ZD1J";
-        types = [ "GR" ];
-        command = "${receiverWatchdogCommand}/bin/torne-recv-watchdog --channel <channel>";
-        isDisabled = false;
-      }];
+      inherit tunerSettings;
       channelSettings = map (ch: { name = ch.name; type = "GR"; channel = toString ch.physical; }) cfg.channels;
     };
     # The official Mirakurun service runs as mirakurun:video. Writable API

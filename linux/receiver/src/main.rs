@@ -11,7 +11,48 @@ mod tuning;
 mod usb;
 
 use clap::Parser;
-use std::path::PathBuf;
+use std::{fmt, path::PathBuf, str::FromStr};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct UsbPort {
+    bus: u8,
+    ports: Vec<u8>,
+}
+
+impl FromStr for UsbPort {
+    type Err = anyhow::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        const FORMAT: &str = "Use BUS-PORT[.PORT...] (for example 1-2.3)";
+        let (bus, ports) = value
+            .split_once('-')
+            .ok_or_else(|| anyhow::anyhow!(FORMAT))?;
+        let number = |part: &str| {
+            part.parse::<u8>()
+                .ok()
+                .filter(|n| *n != 0 && n.to_string() == part)
+                .ok_or_else(|| anyhow::anyhow!(FORMAT))
+        };
+        let bus = number(bus)?;
+        let ports = ports
+            .split('.')
+            .map(number)
+            .collect::<Result<Vec<_>, _>>()?;
+        anyhow::ensure!(ports.len() <= 7, "{FORMAT}");
+        Ok(Self { bus, ports })
+    }
+}
+
+impl fmt::Display for UsbPort {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (first, rest) = self.ports.split_first().ok_or(fmt::Error)?;
+        write!(f, "{}-{first}", self.bus)?;
+        for port in rest {
+            write!(f, ".{port}")?;
+        }
+        Ok(())
+    }
+}
 
 fn default_root() -> PathBuf {
     std::env::var_os("TORNE_ROOT")
@@ -43,6 +84,9 @@ pub struct Args {
     operational_firmware: PathBuf,
     #[arg(long,default_value_os_t=default_state())]
     state_dir: PathBuf,
+    /// USB bus and physical port path, e.g. 1-2.3
+    #[arg(long)]
+    usb_port: Option<UsbPort>,
     /// 0: receive until SIGTERM or closed stdout
     #[arg(long, default_value_t = 0.0)]
     seconds: f64,
@@ -58,6 +102,13 @@ pub struct Args {
     check: bool,
 }
 impl Args {
+    fn receiver_state_dir(&self) -> PathBuf {
+        match &self.usb_port {
+            Some(port) => self.state_dir.join(format!("usb-{port}")),
+            None => self.state_dir.clone(),
+        }
+    }
+
     fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             (13..=52).contains(&self.channel) && self.seconds.is_finite() && self.seconds >= 0.0,
@@ -115,5 +166,42 @@ mod tests {
                 .validate()
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn usb_ports_use_separate_state_directories() {
+        let parse = |port: &str| {
+            Args::try_parse_from([
+                "torne-recv",
+                "--channel",
+                "20",
+                "--state-dir",
+                "state",
+                "--usb-port",
+                port,
+            ])
+        };
+        let first = parse("1-2.3").unwrap();
+        assert_eq!(first.usb_port.unwrap().to_string(), "1-2.3");
+        assert_eq!(
+            parse("1-2.3").unwrap().receiver_state_dir(),
+            PathBuf::from("state").join("usb-1-2.3")
+        );
+        assert_ne!(
+            parse("1-2").unwrap().receiver_state_dir(),
+            parse("2-2").unwrap().receiver_state_dir()
+        );
+        for invalid in [
+            "1",
+            "1-",
+            "0-1",
+            "1-0",
+            "1-01",
+            "1-256",
+            "1-2..3",
+            "1-1.2.3.4.5.6.7.8",
+        ] {
+            assert!(parse(invalid).is_err(), "{invalid}");
+        }
     }
 }

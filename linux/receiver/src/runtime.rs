@@ -176,6 +176,9 @@ pub fn run(mut args: Args) -> Result<()> {
     let mut status = json!({"result":"validated","backend":"libusb","root":args.root,"physicalChannel":args.channel,
         "operationalFirmware":args.root.join(&args.operational_firmware),"firmwareSha256":assets.firmware_sha256,
         "firmwareVariant":assets.variant,"tsProcessing":if assets.variant=="original" {"firmware-remux-es-preserved"} else {"firmware-psi-passthrough-remux"}});
+    if let Some(port) = &args.usb_port {
+        status["usbPort"] = json!(port.to_string());
+    }
     if args.check {
         let _ = rusb::Context::new()?;
         eprintln!("{status}");
@@ -185,15 +188,16 @@ pub fn run(mut args: Args) -> Result<()> {
         !io::stdout().is_terminal(),
         "Redirect stdout to a TS file or pipe it to Mirakurun"
     );
-    fs::create_dir_all(&args.state_dir)?;
+    let state_dir = args.receiver_state_dir();
+    fs::create_dir_all(&state_dir)?;
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
-        .open(args.state_dir.join("device.lock"))?;
+        .open(state_dir.join("device.lock"))?;
     FileExt::try_lock_exclusive(&lock).context("Another receiver holds device.lock")?;
-    let path = args.state_dir.join("receiver.json");
+    let path = state_dir.join("receiver.json");
     let seq = sequence(&path, args.sequence)?;
     let flag = Arc::new(AtomicBool::new(false));
     signal_hook::flag::register(signal_hook::consts::SIGTERM, flag.clone())?;
@@ -216,8 +220,8 @@ pub fn run(mut args: Args) -> Result<()> {
         let log = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(args.state_dir.join("control.jsonl"))?;
-        let usb = Usb::open()?;
+            .open(state_dir.join("control.jsonl"))?;
+        let usb = Usb::open(args.usb_port.as_ref())?;
         let mut session = Session::new(usb, assets, seq, flag, log);
         session.stop_file = args.stop_file.clone().map(|path| (path, launched));
         let mut writer = Output::new(Stdout);

@@ -33,6 +33,16 @@ torne-recv --root /opt/tvtuner --channel 20 --seconds 10 > sample.ts
 
 `--root` を省略すると、ファームウェアやモジュールを環境変数 `TORNE_ROOT` で指定したフォルダから読み込みます。`TORNE_ROOT` も未設定なら、カレントディレクトリを使います。
 
+### 複数台の接続
+
+torne を複数台接続するときは `--usb-port` で受信に使う機器を指定します。`lsusb -t` でバス番号と物理ポートを確認してください。バス 1 のポート 2 なら `1-2`、そのポートに接続したハブのポート 3 なら `1-2.3` です。
+
+```sh
+torne-recv --root /opt/tvtuner --usb-port 1-2.3 --channel 20 --seconds 10 > sample.ts
+```
+
+USB を別のポートに差し替えた場合は指定を更新してください。torne が1台だけ接続されているときは `--usb-port` を省略できます。
+
 ## USB 権限と Mirakurun
 
 同じ Release の `Source code` をダウンロードして展開し、その中の `linux/` ディレクトリを `/opt/tvtuner/linux/` に配置します。受信用バイナリのアーカイブには、これらの補助スクリプトや設定例は含まれません。
@@ -54,13 +64,15 @@ Mirakurun の `command` には `torne-recv-watchdog` を指定します。補助
 - name: Sony torne CECH-ZD1J
   types:
     - GR
-  command: /usr/bin/env TORNE_BINARY=/usr/local/bin/torne-recv TORNE_ROOT=/opt/tvtuner /opt/tvtuner/linux/torne-recv-watchdog --channel <channel> --state-dir /var/lib/torne-receiver
+  command: /usr/bin/env TORNE_BINARY=/usr/local/bin/torne-recv TORNE_ROOT=/opt/tvtuner /opt/tvtuner/linux/torne-recv-watchdog --channel <channel> --state-dir /var/lib/torne-receiver --usb-port 1-2.3
   isDisabled: false
 ```
 
 `/var/lib/torne-receiver` は Mirakurun の実行ユーザーが書き込めるディレクトリとして用意してください。`channels-nagoya.yml` は受信地域に合わせて置き換えます。watchdog は受信プログラムがエラー終了すると、そのプログラムを同じチャンネルで再起動します。待ち時間の既定値は 3 秒です。環境変数 `TORNE_RESTART_DELAY` で 1〜60 秒に変更できます。
 
-直接起動した場合、状態は `$XDG_STATE_HOME/torne` または `~/.local/state/torne` に保存します。NixOS では `/var/lib/torne-receiver/` に保存します。`--state-dir` で変更できます。同じ機器を使うプロセスは同じ状態ディレクトリを指定してください。
+複数台を使う場合は、チューナーの項目を台数分追加し、`name` と `--usb-port` に機器ごとの値を指定します。1台だけで自動検出を使う場合は `--usb-port` を省略できます。
+
+直接起動した場合の状態ディレクトリは `$XDG_STATE_HOME/torne` または `~/.local/state/torne` です。NixOS モジュールでは `/var/lib/torne-receiver` を使います。`--state-dir` で変更できます。`--usb-port` を指定すると、その下の `usb-1-2.3` のようなディレクトリにロック、USB API のシーケンス番号、ログを保存します。同じ機器を使うプロセスには同じポートと状態ディレクトリを指定してください。
 
 ## NixOS
 
@@ -71,12 +83,15 @@ NixOS モジュールを使う場合は、Nix でソースからビルドしま�
   imports = [ /opt/tvtuner/nixos/torne-mirakurun.nix ];
   services.torneReceiver.enable = true;
   services.torneReceiver.root = "/opt/tvtuner";
+  services.torneReceiver.usbPorts = [ "1-2" "1-4.3" ];
   services.torneReceiver.channels = [
     { name = "NHK総合・名古屋"; physical = 20; }
     { name = "CBCテレビ"; physical = 18; }
   ];
 }
 ```
+
+`usbPorts` にポートを列挙すると、Mirakurun にポートごとのチューナーを登録します。省略すると、USB 機器1台を自動検出します。
 
 `sudo nixos-rebuild switch` 後に USB を再接続します。`sudo -u mirakurun torne-recv --channel 20 --check` でファームウェアやモジュールを確認してください。NixOS モジュールは watchdog を使用し、Rust バイナリだけをビルドして Nix store に保存します。元ファームウェアとモジュールは store にコピーしません。
 
