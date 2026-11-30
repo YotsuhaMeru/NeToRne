@@ -163,7 +163,10 @@ impl<T: Transport> Session<T> {
         self.dw(0x404, 0)?;
         self.demod_output(false)?;
         self.mode(4)?;
-        let rows = self.assets.module.read(base + 0x2c, 48)?;
+        let rows = self
+            .assets
+            .module
+            .read(base + 0x2c, if self.assets.v200 { 44 } else { 48 })?;
         for row in rows.chunks_exact(4) {
             self.dw(be16(row), be16(&row[2..]))?;
         }
@@ -201,7 +204,7 @@ impl<T: Transport> Session<T> {
         ] {
             self.dw(r, v)?;
         }
-        self.table(base + 0x5c, false)?;
+        self.table(base + if self.assets.v200 { 0x58 } else { 0x5c }, false)?;
         self.dw(0x387, 0x31)?;
         self.dw(0x505, self.dr(0x505)? & !2)?;
         let clock = be32(&def[24..]);
@@ -745,7 +748,7 @@ impl<T: Transport> Session<T> {
             0x111,
             (self.dr(0x111)? & 15) | (((base << p.guard) * 3 / 2 + 0x90) << 4),
         )?;
-        let tab = be32(&self.assets.module.read(0x3db34, 4)?);
+        let tab = self.assets.module.pointer(-0x7cfc)?;
         self.table(
             tab + if active == 2 {
                 0x1be

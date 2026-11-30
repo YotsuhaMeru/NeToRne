@@ -33,6 +33,13 @@ torne-recv --root /opt/tvtuner --channel 20 --seconds 10 > sample.ts
 
 `--root` を省略すると、ファームウェアやモジュールを環境変数 `TORNE_ROOT` で指定したフォルダから読み込みます。`TORNE_ROOT` も未設定なら、カレントディレクトリを使います。
 
+torne 2.00の資材を使う場合は `--asset-profile v200-experimental` を指定します。2.00のファームウェアとモジュールは専用のフォルダに置き、4ファイルを同じ版から用意します。試験用の2.00プロファイルでは、受信に使うチューナー本体に B-CAS カードを挿してください。
+
+```sh
+torne-recv --root /opt/tvtuner-v200 --asset-profile v200-experimental --channel 20 --check
+torne-recv --root /opt/tvtuner-v200 --asset-profile v200-experimental --usb-port 1-2 --channel 20 --seconds 10 > sample.ts
+```
+
 ### 複数台の接続
 
 torne を複数台接続するときは `--usb-port` で受信に使う機器を指定します。`lsusb -t` でバス番号と物理ポートを確認してください。バス 1 のポート 2 なら `1-2`、そのポートに接続したハブのポート 3 なら `1-2.3` です。

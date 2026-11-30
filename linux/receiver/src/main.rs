@@ -82,6 +82,9 @@ pub struct Args {
     root: PathBuf,
     #[arg(long, default_value = "BCJB95006/USRDIR/mb86h47_aac_trc.bin")]
     operational_firmware: PathBuf,
+    /// Version of the firmware and the two PlayStation modules
+    #[arg(long, value_parser = ["v110", "v200-experimental"], default_value = "v110")]
+    asset_profile: String,
     #[arg(long,default_value_os_t=default_state())]
     state_dir: PathBuf,
     /// USB bus and physical port path, e.g. 1-2.3

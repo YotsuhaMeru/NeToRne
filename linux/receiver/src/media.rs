@@ -5,6 +5,7 @@ use serde::Serialize;
 const FRAME_SIZE: usize = 192;
 const PACKET_SIZE: usize = 188;
 const PREFIX_SIZE: usize = FRAME_SIZE - PACKET_SIZE;
+const INITIAL_SYNC_LIMIT: usize = 64 * 1024;
 
 const CRC_TABLE: [u32; 256] = {
     let mut table = [0; 256];
@@ -35,12 +36,20 @@ pub struct Stats {
     pub media_encrypted_packets: u64,
     pub crc_verified_packets: u64,
     pub trailing_bytes: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub initial_discarded_bytes: usize,
 }
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
+}
+
 pub struct Converter {
     key: Vec<u8>,
     iv: Vec<u8>,
     preserve_scrambling: bool,
     framing_locked: bool,
+    seek_startup_prefix: bool,
     pub pending: Vec<u8>,
     pub stats: Stats,
 }
@@ -55,12 +64,44 @@ impl Converter {
             iv,
             preserve_scrambling,
             framing_locked: !preserve_scrambling,
+            seek_startup_prefix: false,
             pending: Vec::new(),
             stats: Stats::default(),
         })
     }
+
+    pub fn seek_initial_sync(&mut self) {
+        self.framing_locked = false;
+        self.seek_startup_prefix = true;
+    }
+
     pub fn feed(&mut self, chunk: &[u8]) -> Result<Vec<u8>> {
         self.pending.extend_from_slice(chunk);
+        if !self.framing_locked && self.seek_startup_prefix {
+            // The 2.00 remuxed stream can begin inside a frame. Require four
+            // valid headers once and keep strict validation after that.
+            let scan = &self.pending[..self.pending.len().min(INITIAL_SYNC_LIMIT)];
+            let offset = scan.windows(4 * FRAME_SIZE).position(|frames| {
+                frames.chunks_exact(FRAME_SIZE).all(|frame| {
+                    let packet = &frame[PREFIX_SIZE..];
+                    let control = (packet[3] >> 4) & 3;
+                    packet[0] == 0x47
+                        && control != 0
+                        && (control & 2 == 0 || 5 + packet[4] as usize <= PACKET_SIZE)
+                })
+            });
+            let Some(offset) = offset else {
+                ensure!(
+                    scan.len() < INITIAL_SYNC_LIMIT,
+                    "Initial media framing not found within 64 KiB"
+                );
+                self.stats.trailing_bytes = self.pending.len();
+                return Ok(Vec::new());
+            };
+            self.pending.drain(..offset);
+            self.stats.initial_discarded_bytes = offset;
+            self.framing_locked = true;
+        }
         if !self.framing_locked {
             // A new session can start partway through a packet from the old session.
             if self.pending.len() < 3 * FRAME_SIZE + PREFIX_SIZE {
@@ -156,6 +197,25 @@ mod tests {
         assert_eq!(converter.stats.media_encrypted_packets, 1);
         assert_eq!(converter.stats.trailing_bytes, 0);
     }
+    #[test]
+    fn v200_acquires_framing_once() {
+        let mut stream = vec![0x22; 128];
+        stream.extend(frame().repeat(4));
+        let mut converter = Converter::new(vec![0; 16], vec![0; 16], false).unwrap();
+        converter.seek_initial_sync();
+        let mut output = Vec::new();
+        for chunk in stream.chunks(7) {
+            output.extend(converter.feed(chunk).unwrap());
+        }
+        assert_eq!(output, frame()[PREFIX_SIZE..].repeat(4));
+        assert_eq!(converter.stats.initial_discarded_bytes, 128);
+        assert!(converter.feed(&[0; FRAME_SIZE]).is_err());
+
+        let mut converter = Converter::new(vec![0; 16], vec![0; 16], false).unwrap();
+        converter.seek_initial_sync();
+        assert!(converter.feed(&vec![0; INITIAL_SYNC_LIMIT]).is_err());
+    }
+
     #[test]
     fn reject_bad_packets() {
         for field in [0x00, 0x90, 0xd0] {
