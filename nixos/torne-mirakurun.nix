@@ -2,10 +2,12 @@
 let
   cfg = config.services.torneReceiver;
   receiverPackage = cfg.package;
+  assetProfileArg = lib.optionalString (cfg.assetProfile != "v110")
+    "--asset-profile ${lib.escapeShellArg cfg.assetProfile} ";
   receiverCommand = pkgs.writeShellScriptBin "torne-recv" ''
     exec ${receiverPackage}/bin/torne-recv \
       --root ${lib.escapeShellArg cfg.root} --state-dir /var/lib/torne-receiver \
-      --operational-firmware ${lib.escapeShellArg cfg.operationalFirmware} "$@"
+      --operational-firmware ${lib.escapeShellArg cfg.operationalFirmware} ${assetProfileArg}"$@"
   '';
   receiverWatchdogCommand = pkgs.writeShellScriptBin "torne-recv-watchdog" ''
     set -u
@@ -54,6 +56,11 @@ in {
       type = lib.types.str;
       default = "/opt/tvtuner";
       description = "Directory containing the user's local torne firmware/modules.";
+    };
+    assetProfile = lib.mkOption {
+      type = lib.types.enum [ "v110" "v200-experimental" ];
+      default = "v110";
+      description = "Version of the local torne firmware and modules used by the receiver.";
     };
     operationalFirmware = lib.mkOption {
       type = lib.types.str;

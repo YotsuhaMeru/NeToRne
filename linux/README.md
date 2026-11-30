@@ -100,6 +100,8 @@ NixOS モジュールを使う場合は、Nix でソースからビルドしま�
 
 `usbPorts` にポートを列挙すると、Mirakurun にポートごとのチューナーを登録します。省略すると、USB 機器1台を自動検出します。
 
+純正2.00の資材を試す場合は `services.torneReceiver.assetProfile = "v200-experimental";` を設定し、`services.torneReceiver.root` に2.00の資材を置いたディレクトリを指定してください。`operationalFirmware` には既定値の `BCJB95006/USRDIR/mb86h47_aac_trc.bin` を使います。受信に使うチューナー本体に B-CAS カードを挿してください。
+
 `sudo nixos-rebuild switch` 後に USB を再接続します。`sudo -u mirakurun torne-recv --channel 20 --check` でファームウェアやモジュールを確認してください。NixOS モジュールは watchdog を使用し、Rust バイナリだけをビルドして Nix store に保存します。元ファームウェアとモジュールは store にコピーしません。
 
 ```sh
