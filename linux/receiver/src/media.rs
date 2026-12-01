@@ -78,7 +78,7 @@ impl Converter {
     pub fn feed(&mut self, chunk: &[u8]) -> Result<Vec<u8>> {
         self.pending.extend_from_slice(chunk);
         if !self.framing_locked && self.seek_startup_prefix {
-            // The 2.00 remuxed stream can begin inside a frame. Require four
+            // USB streams on 2.00 can begin inside a frame. Require four
             // valid headers once and keep strict validation after that.
             let scan = &self.pending[..self.pending.len().min(INITIAL_SYNC_LIMIT)];
             let offset = scan.windows(4 * FRAME_SIZE).position(|frames| {
@@ -249,17 +249,23 @@ mod tests {
 
         let mut stream = vec![0; 23];
         stream.extend(wrapped.repeat(4));
-        let mut converter = Converter::new(key, iv, true).unwrap();
-        let mut actual = Vec::new();
-        for chunk in stream.chunks(43) {
-            actual.extend(converter.feed(chunk).unwrap());
-        }
-        assert_eq!(actual, packet.repeat(4));
-        assert_eq!(converter.stats.crc_verified_packets, 4);
-        assert_eq!(converter.stats.trailing_bytes, 0);
+        for extended_sync in [false, true] {
+            let mut converter = Converter::new(key.clone(), iv.clone(), true).unwrap();
+            if extended_sync {
+                converter.seek_initial_sync();
+            }
+            let mut actual = Vec::new();
+            for chunk in stream.chunks(43) {
+                actual.extend(converter.feed(chunk).unwrap());
+            }
+            assert_eq!(actual, packet.repeat(4));
+            assert_eq!(converter.stats.crc_verified_packets, 4);
+            assert_eq!(converter.stats.trailing_bytes, 0);
 
-        wrapped[0] ^= 1;
-        let err = converter.feed(&wrapped).unwrap_err();
-        assert!(err.to_string().contains("CRC"));
+            let mut damaged = wrapped.clone();
+            damaged[0] ^= 1;
+            let err = converter.feed(&damaged).unwrap_err();
+            assert!(err.to_string().contains("CRC"));
+        }
     }
 }

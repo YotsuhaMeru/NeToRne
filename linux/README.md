@@ -33,7 +33,7 @@ torne-recv --root /opt/tvtuner --channel 20 --seconds 10 > sample.ts
 
 `--root` を省略すると、ファームウェアやモジュールを環境変数 `TORNE_ROOT` で指定したフォルダから読み込みます。`TORNE_ROOT` も未設定なら、カレントディレクトリを使います。
 
-torne 2.00の資材を使う場合は `--asset-profile v200-experimental` を指定します。2.00のファームウェアとモジュールは専用のフォルダに置き、4ファイルを同じ版から用意します。試験用の2.00プロファイルでは、受信に使うチューナー本体に B-CAS カードを挿してください。
+torne 2.00の資材を使う場合は `--asset-profile v200-experimental` を指定します。2.00のファームウェアとモジュールは専用のフォルダに置き、4ファイルを同じ版から用意します。純正の受信用ファームウェアで受信する場合は、そのチューナーにB-CASカードを挿してください。
 
 ```sh
 torne-recv --root /opt/tvtuner-v200 --asset-profile v200-experimental --channel 20 --check
@@ -135,6 +135,19 @@ torne-recv --root /opt/tvtuner --operational-firmware firmware/build/mb86h47_aac
 
 スクランブルされた番組の視聴・録画には、B-CAS カードを利用できる B25 デコーダーが必要です。Mirakurun を使う場合は各チューナーの `decoder` に指定できます。
 NixOS モジュールでは `services.torneReceiver.decoder` に実行ファイルのパスを指定します。引数が必要な場合は、引数を付けて起動するスクリプトを用意してください。
+
+2.00では、純正2.00の受信用ファームウェアから `raw-scrambled-v200` を生成します。以下では純正の2.00資材を `/opt/tvtuner-v200` に置いています。
+
+```sh
+python firmware/tools/apply-patch.py --variant raw-scrambled-v200 \
+  --input /opt/tvtuner-v200/BCJB95006/USRDIR/mb86h47_aac_trc.bin \
+  --output /opt/tvtuner-v200/firmware/build/mb86h47_aac_trc-v200-raw-scrambled.bin
+torne-recv --root /opt/tvtuner-v200 --asset-profile v200-experimental \
+  --operational-firmware firmware/build/mb86h47_aac_trc-v200-raw-scrambled.bin \
+  --usb-port 1-2 --channel 20 --check
+```
+
+初回の受信には、対象をUSBに挿し直してから、上の受信コマンドの `--check` を `--require-cold-start --seconds 10 > scrambled.ts` に替えて実行してください。NixOSから起動する場合は、`services.torneReceiver.root` に2.00の資材ディレクトリ、`assetProfile` に `"v200-experimental"`、`operationalFirmware` に生成したファイルのパスを指定します。
 
 ## ソースからビルドする場合
 

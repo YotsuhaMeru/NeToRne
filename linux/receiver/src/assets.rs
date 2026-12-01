@@ -205,7 +205,7 @@ pub struct Assets {
 }
 impl Assets {
     pub fn preserves_broadcast_scrambling(&self) -> bool {
-        self.variant == "raw-scrambled"
+        matches!(self.variant, "raw-scrambled" | "raw-scrambled-v200")
     }
 
     #[cfg(test)]
@@ -249,12 +249,13 @@ impl Assets {
         let operational = fs::read(&path).with_context(|| format!("Read {}", path.display()))?;
         let firmware_sha256 = sha256(&operational);
         let variant = if v200 {
-            ensure!(
-                firmware_sha256
-                    == "9a3f214b26ad613e74dbb4fcc99bf0ae4a3b89aa629d121d7ecbe289da91292b",
-                "Unexpected experimental 2.00 operational firmware"
-            );
-            "original"
+            match firmware_sha256.as_str() {
+                "9a3f214b26ad613e74dbb4fcc99bf0ae4a3b89aa629d121d7ecbe289da91292b" => "original",
+                "72f20ed4c755c59a62d953588b39dfcb1d9cd15db3af06a5077f177aa2f417ab" => {
+                    "raw-scrambled-v200"
+                }
+                _ => bail!("Unexpected experimental 2.00 operational firmware"),
+            }
         } else {
             match firmware_sha256.as_str() {
                 "653f2377c838a4e7276b447fd992084d5e6e84a90ac4d389851f82309b662a04" => "original",
@@ -341,6 +342,19 @@ mod tests {
 #[cfg(test)]
 mod v200_asset_tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires the local 2.00 assets and TORNE_V200_PATCHED"]
+    fn patched_v200_preserves_broadcast_scrambling() {
+        let root = std::env::var_os("TORNE_V200_ROOT").unwrap();
+        let firmware = std::env::var_os("TORNE_V200_PATCHED").unwrap();
+        let assets =
+            Assets::load_profile(Path::new(&root), Path::new(&firmware), "v200-experimental")
+                .unwrap();
+        assert_eq!(assets.variant, "raw-scrambled-v200");
+        assert!(assets.preserves_broadcast_scrambling());
+    }
+
     #[test]
     #[ignore = "requires user-provided 2.00 assets and TORNE_V200_ROOT"]
     fn known_v200_assets_and_incompatible_profile() {

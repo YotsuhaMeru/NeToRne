@@ -69,12 +69,21 @@ class PatchTests(unittest.TestCase):
 
     def test_shipped_patch_structure(self):
         paths = sorted((ROOT / "firmware/patches").glob("*.json"))
-        self.assertEqual(len(paths), 4)
+        stock_v110 = "653f2377c838a4e7276b447fd992084d5e6e84a90ac4d389851f82309b662a04"
+        stock_v200 = "9a3f214b26ad613e74dbb4fcc99bf0ae4a3b89aa629d121d7ecbe289da91292b"
+        expected_inputs = {
+            "preserve-es": (stock_v110, 726768),
+            "psi-passthrough": (stock_v110, 726768),
+            "raw-af": (stock_v110, 726768),
+            "raw-scrambled": (stock_v110, 726768),
+            "raw-scrambled-v200": (stock_v200, 767792),
+        }
+        self.assertEqual({path.stem for path in paths}, set(expected_inputs))
         for path in paths:
             patch = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(patch["format"], "torne-xor-v1")
-            self.assertEqual(patch["input_sha256"],
-                             "653f2377c838a4e7276b447fd992084d5e6e84a90ac4d389851f82309b662a04")
+            self.assertEqual(patch["variant"], path.stem)
+            self.assertEqual((patch["input_sha256"], patch["size"]), expected_inputs[path.stem])
             previous_end = 0
             changed = 0
             for segment in patch["segments"]:

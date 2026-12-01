@@ -100,6 +100,9 @@ pub struct Args {
     backend: String,
     #[arg(long)]
     stop_file: Option<PathBuf>,
+    /// Refuse to start if the selected tuner has already loaded firmware
+    #[arg(long, requires = "usb_port")]
+    require_cold_start: bool,
     /// Validate local files and libusb without opening USB
     #[arg(long)]
     check: bool,

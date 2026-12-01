@@ -1,6 +1,11 @@
 # ファームウェア差分パッチと開発用ソース
 
-元ファームウェアや改変済みの全体イメージは配布していません。`patches/` には、対応する元ファームウェアから各候補を再現するための差分を収録しています。入力に使うファイルは torne 1.10 の `mb86h47_aac_trc.bin`、SHA-256 は `653f2377c838a4e7276b447fd992084d5e6e84a90ac4d389851f82309b662a04` です。
+`patches/` には、手元の純正 `mb86h47_aac_trc.bin` から各候補を再現するための差分を収録しています。
+
+| 入力のバージョン | SHA-256 |
+| --- | --- |
+| 1.10 | `653f2377c838a4e7276b447fd992084d5e6e84a90ac4d389851f82309b662a04` |
+| 2.00 | `9a3f214b26ad613e74dbb4fcc99bf0ae4a3b89aa629d121d7ecbe289da91292b` |
 
 ## 適用
 
@@ -20,9 +25,10 @@ python firmware/tools/apply-patch.py --variant psi-passthrough --input /path/to/
 | `preserve-es` | ES/PMT 設定 getter の変更 | Windows・互換性試験用 |
 | `psi-passthrough` | PAT/PMT 保持。AV 再構成などは残る | Windows / Linux |
 | `raw-af` | C 置換を含む TS 転送と AF 保持候補 | Windows・実験用 |
-| `raw-scrambled` | 本体の B-CAS スロットを使わず、放送スクランブルを保持 | Windows / Linux・実験用 |
+| `raw-scrambled` | 放送スクランブルを保持し、ホスト側で復号 | 1.10 / Windows・Linux |
+| `raw-scrambled-v200` | 放送スクランブルを保持し、ホスト側で復号 | 2.00 / Linux・実験用 |
 
-Linux は純正と `psi-passthrough`、`raw-scrambled` のハッシュを受け付けます。実験用の候補であり、全多重の完全性は保証しません。
+Linux では資材に合ったプロファイルを選びます。2.00 と `raw-scrambled-v200` の指定は [Linux の受信手順](../linux/README.md#スクランブルを保持した受信) を参照してください。
 
 Windows では INI の `OperationalFirmware` に生成したファームウェアのパスを設定します。Linux では [Release のバイナリをインストール](../linux/README.md#ダウンロードとインストール) した後、次のように指定します。以下はソースコードとファームウェア・モジュールを `/opt/tvtuner` に配置し、その下の `firmware/build/` にパッチ適用後のファームウェアを保存した場合の例です。
 

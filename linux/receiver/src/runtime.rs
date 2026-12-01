@@ -7,7 +7,7 @@ use crate::{
     usb::Usb,
     Args,
 };
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use fs2::FileExt;
 use serde_json::{json, Value};
 use std::{
@@ -124,7 +124,7 @@ fn receive<T: Transport, W: Write>(
         session.assets.iv.clone(),
         preserve_scrambling,
     )?;
-    if session.assets.v200 && !preserve_scrambling {
+    if session.assets.v200 {
         converter.seek_initial_sync();
     }
     let started = Instant::now();
@@ -181,10 +181,12 @@ fn receive<T: Transport, W: Write>(
 pub fn run(mut args: Args) -> Result<()> {
     args.root = fs::canonicalize(&args.root).context("Resolve --root")?;
     let assets = Assets::load_profile(&args.root, &args.operational_firmware, &args.asset_profile)?;
-    let ts_processing = match assets.variant {
-        "original" => "firmware-remux-es-preserved",
-        "raw-scrambled" => "broadcast-scrambling-preserved",
-        _ => "firmware-psi-passthrough-remux",
+    let ts_processing = if assets.preserves_broadcast_scrambling() {
+        "broadcast-scrambling-preserved"
+    } else if assets.variant == "original" {
+        "firmware-remux-es-preserved"
+    } else {
+        "firmware-psi-passthrough-remux"
     };
     let mut status = json!({"result":"validated","backend":"libusb","root":args.root,"physicalChannel":args.channel,
         "operationalFirmware":args.root.join(&args.operational_firmware),"firmwareSha256":assets.firmware_sha256,
@@ -237,6 +239,14 @@ pub fn run(mut args: Args) -> Result<()> {
         let usb = Usb::open(args.usb_port.as_ref())?;
         let mut session = Session::new(usb, assets, seq, flag, log);
         session.stop_file = args.stop_file.clone().map(|path| (path, launched));
+        if args.require_cold_start {
+            let initial_state = session.word(0x82008).context("Read cold-start state")?;
+            status["initialFirmwareStateHex"] = json!(format!("{initial_state:04x}"));
+            ensure!(
+                initial_state == 0,
+                "Cold startup requires state 0; found {initial_state:04x}"
+            );
+        }
         let mut writer = Output::new(Stdout);
         let receiving = receive(
             &mut session,

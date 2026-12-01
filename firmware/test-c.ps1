@@ -41,9 +41,14 @@ else { & $Compiler @preservedArguments }
 if ($LASTEXITCODE -ne 0) { throw 'Preserved input test build failed' }
 & (Join-Path $output 'test-preserved-input.exe')
 if ($LASTEXITCODE -ne 0) { throw 'Preserved input tests failed' }
-$verifiedArguments = @('-std=c99', '-O2', '-DTR_OUTPUT_TEST', '-DTR_OUTPUT_PREFIX_CRC', '-Wall', '-Wextra', '-Werror', (Join-Path $PSScriptRoot 'c/raw_verified_output.c'), (Join-Path $PSScriptRoot 'c/test_raw_output.c'), '-o', (Join-Path $output 'test-verified-output.exe'))
-if ((Split-Path $Compiler -Leaf) -eq 'zig.exe') { & $Compiler cc @verifiedArguments }
-else { & $Compiler @verifiedArguments }
-if ($LASTEXITCODE -ne 0) { throw 'Verified output test build failed' }
-& (Join-Path $output 'test-verified-output.exe')
-if ($LASTEXITCODE -ne 0) { throw 'Verified output tests failed' }
+$verifiedArguments = @('-std=c99', '-O2', '-DTR_OUTPUT_TEST', '-DTR_OUTPUT_PREFIX_CRC', '-Wall', '-Wextra', '-Werror', (Join-Path $PSScriptRoot 'c/raw_verified_output.c'), (Join-Path $PSScriptRoot 'c/test_raw_output.c'))
+foreach ($version in 'v110', 'v200') {
+    $binary = Join-Path $output "test-verified-output-$version.exe"
+    $arguments = $verifiedArguments + @('-o', $binary)
+    if ($version -eq 'v200') { $arguments += '-DTR_OUTPUT_V200' }
+    if ((Split-Path $Compiler -Leaf) -eq 'zig.exe') { & $Compiler cc @arguments }
+    else { & $Compiler @arguments }
+    if ($LASTEXITCODE -ne 0) { throw "Verified output test build failed for $version" }
+    & $binary
+    if ($LASTEXITCODE -ne 0) { throw "Verified output tests failed for $version" }
+}

@@ -34,8 +34,11 @@ mod tests {
         registers: BTreeMap<u32, u8>,
         completion: Vec<u8>,
         commands: Vec<Vec<u8>>,
+        writes: Vec<usize>,
         state: u32,
         bad_sequence: bool,
+        fail_write: bool,
+        fail_activation: bool,
     }
     #[derive(Default)]
     struct FakeUsb(RefCell<FakeState>);
@@ -107,12 +110,19 @@ mod tests {
         }
         fn pipe(&self, id: u8, _length: usize) -> Result<Vec<u8>> {
             if id == 0x83 {
-                Ok(std::mem::take(&mut self.0.borrow_mut().completion))
+                let mut s = self.0.borrow_mut();
+                if s.fail_activation && s.commands.last().is_some_and(|c| c[2..4] == [4, 0x20]) {
+                    bail!("Simulated interrupt timeout");
+                }
+                Ok(std::mem::take(&mut s.completion))
             } else {
                 Ok(Vec::new())
             }
         }
-        fn write_pipe(&self, _data: &[u8]) -> Result<()> {
+        fn write_pipe(&self, data: &[u8]) -> Result<()> {
+            let mut s = self.0.borrow_mut();
+            ensure!(!s.fail_write, "Simulated bulk write failure");
+            s.writes.push(data.len());
             Ok(())
         }
     }
@@ -157,6 +167,26 @@ mod tests {
         s.usb.0.borrow_mut().bad_sequence = true;
         assert!(s.api(5, 0, 2).is_err());
         assert_eq!(s.sequence, 0);
+    }
+
+    #[test]
+    fn operational_firmware_reports_upload_and_activation_failures_separately() {
+        let mut upload = Fixture::new("upload-stage");
+        upload.session.assets.operational = vec![0; 65538];
+        upload.session.usb.0.borrow_mut().fail_write = true;
+        let error = upload.session.load_operational_firmware().unwrap_err();
+        assert!(format!("{error:#}").contains("Upload operational firmware"));
+        assert_eq!(upload.session.usb.0.borrow().commands.len(), 1);
+
+        let mut activation = Fixture::new("activation-stage");
+        activation.session.assets.operational = vec![0; 65538];
+        activation.session.usb.0.borrow_mut().fail_activation = true;
+        let error = activation.session.load_operational_firmware().unwrap_err();
+        assert!(format!("{error:#}").contains("Activate operational firmware"));
+        let usb = activation.session.usb.0.borrow();
+        assert_eq!(usb.writes, [65536, 2]);
+        assert_eq!(usb.commands[1], [0, 0, 4, 0x20, 0, 0]);
+        assert_eq!(activation.session.sequence, 0);
     }
     #[test]
     fn encrypted_reply_and_cleanup_after_cancellation() {
@@ -566,12 +596,28 @@ impl<T: Transport> Session<T> {
             self.usb.pipe(0x83, 16)?;
         }
     }
+    fn load_operational_firmware(&mut self) -> Result<()> {
+        self.api(4, 0, 0)
+            .context("Prepare operational firmware upload (API 4/0x00)")?;
+        self.transfer(&self.assets.operational)
+            .context("Upload operational firmware")?;
+        self.api(4, 0x20, 0)
+            .context("Activate operational firmware (API 4/0x20)")?;
+        self.wait_state(1)
+            .context("Wait for operational firmware standby")
+    }
+
     pub fn prepare(&mut self, channel: u32) -> Result<()> {
-        let mut state = self.word(0x82008)?;
+        let mut state = self.word(0x82008).context("Read initial firmware state")?;
         if (2..=4).contains(&state) {
             self.stop_stream()?;
             state = self.word(0x82008)?;
         }
+        writeln!(
+            &self.log,
+            "{}",
+            json!({"operation":"firmware-prepare", "state":state, "willUploadIdle":state == 0})
+        )?;
         match state {
             0 => {
                 self.sequence = 0;
@@ -591,7 +637,8 @@ impl<T: Transport> Session<T> {
                 if !irq {
                     ensure!(self.pending()? & 4 != 0, "No boot/state interrupt");
                 }
-                self.transfer(&self.assets.idle)?;
+                self.transfer(&self.assets.idle)
+                    .context("Upload idle firmware")?;
                 self.write_word(0x90070, 4)?;
                 self.wait_state(0x10)?;
             }
@@ -624,10 +671,7 @@ impl<T: Transport> Session<T> {
                 self.write(address + n as u32 * 64, chunk)?;
             }
         }
-        self.api(4, 0, 0)?;
-        self.transfer(&self.assets.operational)?;
-        self.api(4, 0x20, 0)?;
-        self.wait_state(1)?;
+        self.load_operational_firmware()?;
         self.runtime_auth()?;
         if !self.assets.preserves_broadcast_scrambling() {
             self.card_startup().context("Start B-CAS card")?;
@@ -673,7 +717,8 @@ impl<T: Transport> Session<T> {
         self.set_output(true)?;
         self.pending()?;
         self.write_word(0x1018, 0)?;
-        self.api(4, 0x20, 0)?;
+        self.api(4, 0x20, 0)
+            .context("Apply stream configuration (API 4/0x20)")?;
         self.wait_state(1)?;
         self.api(5, 0, 2)?;
         self.wait_state(2)
